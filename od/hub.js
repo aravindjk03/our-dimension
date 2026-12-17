@@ -753,6 +753,18 @@ OD.Hub = function(renderer, post, env, mood){
     return m;
   })();
 
+  /* ── the rose that is written ─────────────────────────────── */
+  /* Planted on the tree island, across the plateau from the rune, so
+     it stands beside the Tree of Time rather than under it. */
+  const rose = OD.Rose ? OD.Rose({
+    night: MOOD.night, leanZ: 0.055, leanX: -0.03
+  }) : null;
+  if(rose){
+    rose.group.position.set(-7.9, 1.8, 6.2);
+    rose.group.rotation.y = -0.6;
+    groups.tree.add(rose.group);
+  }
+
   /* ── lantern sky (shared, persistent) ─────────────────────── */
   const lanternSky = OD.LanternSky ? OD.LanternSky(scene, { radius: 150, high: 70 }) : null;
 
@@ -790,6 +802,9 @@ OD.Hub = function(renderer, post, env, mood){
   apply();
 
   let current='tree', T=0, tint=0, tintTo=0, leafFall=0;
+  /* true while the camera is down among the petals, where the usual
+     island framing and the usual zoom floor both get in the way */
+  let roseLean=false;
 
   function viewOf(key){
     if(key==='hub')  return Object.assign({}, VIEWS.hub,  { d: viewDist('hub') });
@@ -802,6 +817,7 @@ OD.Hub = function(renderer, post, env, mood){
 
   function flyTo(key, done){
     const dest = viewOf(key);
+    roseLean = false;
     rig.flying = true;
     Snd.whoosh();
     gsap.killTweensOf(rig); gsap.killTweensOf(rig.want);
@@ -858,6 +874,7 @@ OD.Hub = function(renderer, post, env, mood){
 
     rune.material.opacity = .40 + Math.abs(Math.sin(T*1.1))*.42;
     rune.rotation.z += dt*.2;
+    if(rose) rose.update(dt, T);
 
     if(Tree.leaves){
       Tree.leaves.material.uniforms.uT.value = T;
@@ -940,6 +957,10 @@ OD.Hub = function(renderer, post, env, mood){
       if(o){ pickFruit(o.userData.mem); return; }
     }
 
+    // the rose stands on the tree island, so it has to be asked about
+    // before the island itself answers for it
+    if(rose && ray.intersectObjects(rose.pickable, false).length){ openRose(); return; }
+
     if(ray.intersectObject(rune, false).length){ OD.Nav.go('cave'); return; }
     const hits = ray.intersectObjects(Object.keys(groups).map(k=>groups[k]), true);
     if(!hits.length) return;
@@ -950,7 +971,10 @@ OD.Hub = function(renderer, post, env, mood){
     else OD.Nav.go(o.userData.key);
   }
   function zoom(d){
-    rig.wantDist = clamp(rig.wantDist + d*.06, 18, 240);
+    // down among the petals you are allowed much closer than the islands
+    // would ever need — that is the whole point of leaning in
+    rig.wantDist = clamp(rig.wantDist + d*(roseLean ? .02 : .06),
+                         roseLean ? 3.2 : 18, 240);
     gsap.killTweensOf(rig,'wantDist');
   }
 
@@ -983,10 +1007,51 @@ OD.Hub = function(renderer, post, env, mood){
     `, { wide:true });
   }
 
+  /* ── the rose ─────────────────────────────────────────────── */
+  function openRose(){
+    Snd.snap();
+    OD.buzz(10);
+    const c = rose.counts;
+    OD.Sheet.open(`
+      <div class="eyebrow">beside the tree · ${c.petals} petals, ${c.leaves} leaves</div>
+      <h2>A rose, written</h2>
+      <p class="lead">Nothing on it is painted. Every red petal is made of the
+      one sentence, over and over, lying along the curve of the petal and
+      shrinking as the petal narrows. Every green leaf and sepal is made of
+      the other.</p>
+      <p class="hand">${OD.esc(rose.phrases.love)}<br>
+      <span style="opacity:.62">— ${c.love.toLocaleString()} times</span></p>
+      <p class="hand" style="color:#8FBF6A">${OD.esc(rose.phrases.sorry)}<br>
+      <span style="opacity:.62">— ${c.sorry.toLocaleString()} times</span></p>
+      <p class="lead">Fifteen thousand of them, counted, not suggested. Lean in
+      and you can read them one at a time.</p>
+      <div class="rowbtn"><button class="btn primary" id="roseLean">lean in</button></div>
+    `);
+    const b = $('#roseLean');
+    if(b) b.addEventListener('click', ()=>{ OD.Sheet.close(); leanIntoRose(); });
+  }
+
+  function leanIntoRose(){
+    if(!rose) return;
+    const p = new THREE.Vector3();
+    rose.group.getWorldPosition(p);
+    p.y += rose.height*0.78;
+    roseLean = true;
+    rig.flying = true;
+    Snd.whoosh();
+    gsap.killTweensOf(rig); gsap.killTweensOf(rig.want);
+    gsap.to(rig.want, { x:p.x, y:p.y, z:p.z, duration:2.1, ease:'power2.inOut' });
+    gsap.to(rig, {
+      wantDist: 14.5*fit(), wantTheta: Math.atan2(p.x, p.z) + .28, wantPhi: 1.30,
+      duration:2.1, ease:'power2.inOut',
+      onComplete(){ rig.flying = false; OD.toast('pinch or scroll to get closer still', 4200); }
+    });
+  }
+
   function resize(){
     cam.aspect = innerWidth/innerHeight;
     cam.updateProjectionMatrix();
-    if(!rig.flying && (current === 'hub' || current === 'tree')){
+    if(!rig.flying && !roseLean && (current === 'hub' || current === 'tree')){
       rig.wantDist = viewDist(current);   // re-fit when the phone is turned
     }
   }
@@ -994,7 +1059,7 @@ OD.Hub = function(renderer, post, env, mood){
   return {
     scene, cam, Tree, MOOD, SEASON, ISLANDS, groups, labels,
     update, positionLabels, flyTo, pulse, shakeLeaves, down, move, up, zoom, resize,
-    lanternSky,
+    lanternSky, rose, leanIntoRose, openRose,
     get current(){ return current; },
     get rig(){ return rig; }
   };
